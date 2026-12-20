@@ -1,69 +1,57 @@
-
-
--- NEXUS PRO | حسن الشمري (Mobile-Safe, Clean Start)
-local Players      = game:GetService("Players")
-local RunService   = game:GetService("RunService")
-local UserInput    = game:GetService("UserInputService")
+-- NEXUS PRO | حسن الشمري (Clean Mobile-Safe Build)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInput = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local LocalPlayer  = Players.LocalPlayer
-local Camera       = workspace.CurrentCamera
 
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 local hasDrawing = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
 
 local Config = {
 	ESP = {
-		Enabled     = false,
-		Name        = false,
-		Distance    = false,
-		Health      = false,
-		Box         = false,
-		Lines       = false,
-		Skeleton    = false,
+		Enabled = false,
+		Name = false,
+		Distance = false,
+		Health = false,
+		Lines = false,
+		Box = false,
 		MaxDistance = 200,
 	},
 	Aim = {
-		Enabled     = false,
-		ShowFOV     = false,
-		FOV         = 35,
-		Strength    = 55,
-		Hitbox      = "Head",
-		Mode        = "Fire",
+		Enabled = false,
+		ShowFOV = false,
+		FOV = 35,
+		Strength = 60,
 		EnemiesOnly = true,
+		Mode = "Fire", -- Fire / Always
 		MaxDistance = 200,
 	},
 }
 
-local function getPlayerGui()
-	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	if not pg then
-		pg = LocalPlayer:WaitForChild("PlayerGui", 10)
-	end
-	return pg
-end
+local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+if not pg then return end
 
-local PlayerGui = getPlayerGui()
-if not PlayerGui then return end
-
-local oldGui = PlayerGui:FindFirstChild("NEXUS_HASAN_UI")
-if oldGui then oldGui:Destroy() end
+local old = pg:FindFirstChild("NEXUS_HASAN_CLEAN")
+if old then old:Destroy() end
 
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "NEXUS_HASAN_UI"
+GUI.Name = "NEXUS_HASAN_CLEAN"
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
 GUI.DisplayOrder = 999
-GUI.Parent = PlayerGui
+GUI.Parent = pg
 
-local function fovRadiusPx()
+local function fovPx()
 	local cam = workspace.CurrentCamera
 	local h = cam and cam.ViewportSize.Y or 720
-	return math.clamp((Config.Aim.FOV / 100) * (h * 0.40), 28, 280)
+	return math.clamp((Config.Aim.FOV / 100) * (h * 0.40), 26, 260)
 end
 
 local Circle = Instance.new("Frame")
 Circle.AnchorPoint = Vector2.new(0.5, 0.5)
 Circle.Position = UDim2.fromScale(0.5, 0.5)
-Circle.Size = UDim2.fromOffset(fovRadiusPx() * 2, fovRadiusPx() * 2)
+Circle.Size = UDim2.fromOffset(fovPx() * 2, fovPx() * 2)
 Circle.BackgroundTransparency = 1
 Circle.Visible = false
 Circle.Parent = GUI
@@ -72,66 +60,44 @@ local CStroke = Instance.new("UIStroke", Circle)
 CStroke.Color = Color3.fromRGB(59, 130, 246)
 CStroke.Thickness = 1.5
 
-local function makeDraggable(frame, handle, onMoved)
+local function dragify(frame, handle, onDragEnd)
 	handle = handle or frame
-	local dragging, startInput, startPos, moved = false, nil, nil, false
-
-	handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			moved = false
-			startInput = input.Position
-			startPos = frame.Position
+	local active, startInput, startPos, moved = false, nil, nil, false
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			active, moved, startInput, startPos = true, false, i.Position, frame.Position
 		end
 	end)
-
-	handle.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if dragging and moved and onMoved then onMoved() end
-			dragging = false
+	handle.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			if active and moved and onDragEnd then onDragEnd() end
+			active = false
 		end
 	end)
-
-	UserInput.InputChanged:Connect(function(input)
-		if not dragging then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local delta = input.Position - startInput
-			if delta.Magnitude > 6 then moved = true end
-			frame.Position = UDim2.new(
-				startPos.X.Scale, startPos.X.Offset + delta.X,
-				startPos.Y.Scale, startPos.Y.Offset + delta.Y
-			)
+	UserInput.InputChanged:Connect(function(i)
+		if not active then return end
+		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+			local d = i.Position - startInput
+			if d.Magnitude > 6 then moved = true end
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
 	end)
 end
 
-local PlayerData = {}
-local function safeRemove(obj)
-	if not obj then return end
-	if typeof(obj) == "Instance" then
-		pcall(function() obj:Destroy() end)
-	elseif type(obj) == "table" and obj.Remove then
-		pcall(function() obj:Remove() end)
-	end
-end
-
-local function clearPlayerESP(plr)
-	local d = PlayerData[plr]
+local ESPData = {}
+local function clearOne(plr)
+	local d = ESPData[plr]
 	if not d then return end
-	safeRemove(d.tag)
-	safeRemove(d.line)
-	safeRemove(d.box)
-	if d.skel then
-		for _, l in ipairs(d.skel) do safeRemove(l) end
-	end
-	PlayerData[plr] = nil
+	if d.tag then pcall(function() d.tag:Destroy() end) end
+	if d.line then pcall(function() d.line:Remove() end) end
+	if d.box then pcall(function() d.box:Remove() end) end
+	ESPData[plr] = nil
+end
+local function clearAll()
+	for plr in pairs(ESPData) do clearOne(plr) end
 end
 
-local function clearAllESP()
-	for plr in pairs(PlayerData) do clearPlayerESP(plr) end
-end
-
-local blockBubbleClick = false
+local blockClick = false
 local Bubble = Instance.new("TextButton")
 Bubble.Size = UDim2.fromOffset(54, 54)
 Bubble.Position = UDim2.new(0, 18, 0.45, 0)
@@ -144,16 +110,12 @@ Instance.new("UICorner", Bubble).CornerRadius = UDim.new(1, 0)
 local BStroke = Instance.new("UIStroke", Bubble)
 BStroke.Color = Color3.fromRGB(59, 130, 246)
 BStroke.Thickness = 1.6
-
-makeDraggable(Bubble, Bubble, function()
-	blockBubbleClick = true
-	task.delay(0.12, function() blockBubbleClick = false end)
+dragify(Bubble, Bubble, function()
+	blockClick = true
+	task.delay(0.12, function() blockClick = false end)
 end)
 
-local PANEL_MIN = Vector2.new(320, 235)
-local PANEL_MAX = Vector2.new(540, 380)
-local panelSize = Vector2.new(395, 280)
-
+local panelSize = Vector2.new(385, 270)
 local Main = Instance.new("Frame")
 Main.Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
 Main.Position = UDim2.new(0.5, -panelSize.X * 0.5, 0.5, -panelSize.Y * 0.5)
@@ -163,18 +125,15 @@ Main.ClipsDescendants = true
 Main.Visible = false
 Main.Parent = GUI
 Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
-local MStroke = Instance.new("UIStroke", Main)
-MStroke.Color = Color3.fromRGB(40, 48, 66)
-MStroke.Thickness = 1
 
 local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 104, 1, 0)
+Sidebar.Size = UDim2.new(0, 102, 1, 0)
 Sidebar.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = Main
 
 local Brand = Instance.new("TextLabel")
-Brand.Size = UDim2.new(1, -8, 0, 38)
+Brand.Size = UDim2.new(1, -8, 0, 36)
 Brand.Position = UDim2.fromOffset(4, 4)
 Brand.BackgroundTransparency = 1
 Brand.Text = "💀 حسن الشمري"
@@ -183,11 +142,114 @@ Brand.Font = Enum.Font.GothamBold
 Brand.TextSize = 11
 Brand.Parent = Sidebar
 
-local TabList = Instance.new("Frame")
-TabList.Size = UDim2.new(1, -10, 1, -90)
-TabList.Position = UDim2.fromOffset(5, 46)
-TabList.BackgroundTransparency = 1
-TabList.Parent = Sidebar
+local Top = Instance.new("Frame")
+Top.Size = UDim2.new(1, -102, 0, 36)
+Top.Position = UDim2.fromOffset(102, 0)
+Top.BackgroundColor3 = Color3.fromRGB(18, 22, 31)
+Top.BorderSizePixel = 0
+Top.Parent = Main
+dragify(Main, Top)
+
+local TopTitle = Instance.new("TextLabel")
+TopTitle.Size = UDim2.new(1, -72, 1, 0)
+TopTitle.Position = UDim2.fromOffset(10, 0)
+TopTitle.BackgroundTransparency = 1
+TopTitle.Text = "Aimbot"
+TopTitle.TextColor3 = Color3.new(1, 1, 1)
+TopTitle.Font = Enum.Font.GothamBold
+TopTitle.TextXAlignment = Enum.TextXAlignment.Left
+TopTitle.TextSize = 12
+TopTitle.Parent = Top
+
+local function topBtn(txt, offX, col, cb)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.fromOffset(26, 24)
+	b.Position = UDim2.new(1, offX, 0.5, -12)
+	b.BackgroundColor3 = col
+	b.Text = txt
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 13
+	b.Parent = Top
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	b.MouseButton1Click:Connect(cb)
+end
+
+topBtn("_", -62, Color3.fromRGB(36, 44, 62), function()
+	local tw = TweenService:Create(Main, TweenInfo.new(0.15), {Size = UDim2.fromOffset(54, 54)})
+	tw:Play()
+	tw.Completed:Connect(function()
+		Main.Visible = false
+		Main.Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
+		Bubble.Visible = true
+	end)
+end)
+
+topBtn("✕", -32, Color3.fromRGB(150, 42, 52), function()
+	Config.ESP.Enabled, Config.Aim.Enabled, Config.Aim.ShowFOV = false, false, false
+	Circle.Visible = false
+	clearAll()
+	GUI:Destroy()
+end)
+
+Bubble.MouseButton1Click:Connect(function()
+	if blockClick then return end
+	Bubble.Visible = false
+	Main.Position = UDim2.new(0.5, -panelSize.X * 0.5, 0.5, -panelSize.Y * 0.5)
+	Main.Size = UDim2.fromOffset(54, 54)
+	Main.Visible = true
+	TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
+	}):Play()
+end)
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Size = UDim2.new(1, -114, 1, -44)
+Scroll.Position = UDim2.fromOffset(108, 40)
+Scroll.BackgroundTransparency = 1
+Scroll.ScrollBarThickness = 4
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.CanvasSize = UDim2.fromOffset(0, 0)
+Scroll.Parent = Main
+local pad = Instance.new("UIPadding", Scroll)
+pad.PaddingBottom = UDim.new(0, 36)
+
+local pages, tabBtns, order = {}, {}, {"Aimbot", "ESP"}
+local curTab = 1
+
+local function setTab(name)
+	TopTitle.Text = name
+	for i, n in ipairs(order) do
+		if n == name then curTab = i end
+		pages[n].Visible = (n == name)
+		tabBtns[n].BackgroundColor3 = (n == name) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(22, 27, 38)
+	end
+end
+
+for i, name in ipairs(order) do
+	local p = Instance.new("Frame")
+	p.Size = UDim2.new(1, 0, 0, 0)
+	p.AutomaticSize = Enum.AutomaticSize.Y
+	p.BackgroundTransparency = 1
+	p.Visible = (i == 1)
+	p.Parent = Scroll
+	local l = Instance.new("UIListLayout", p)
+	l.Padding = UDim.new(0, 6)
+	pages[name] = p
+
+	local tb = Instance.new("TextButton")
+	tb.Size = UDim2.new(1, -10, 0, 30)
+	tb.Position = UDim2.fromOffset(5, 44 + (i - 1) * 36)
+	tb.Text = name
+	tb.Font = Enum.Font.GothamBold
+	tb.TextSize = 11
+	tb.TextColor3 = Color3.new(1, 1, 1)
+	tb.BackgroundColor3 = (i == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(22, 27, 38)
+	tb.Parent = Sidebar
+	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
+	tabBtns[name] = tb
+	tb.MouseButton1Click:Connect(function() setTab(name) end)
+end
 
 local MenuBtn = Instance.new("TextButton")
 MenuBtn.Size = UDim2.new(1, -10, 0, 30)
@@ -199,68 +261,9 @@ MenuBtn.Font = Enum.Font.GothamBold
 MenuBtn.TextSize = 11
 MenuBtn.Parent = Sidebar
 Instance.new("UICorner", MenuBtn).CornerRadius = UDim.new(0, 6)
-
-local Top = Instance.new("Frame")
-Top.Size = UDim2.new(1, -104, 0, 36)
-Top.Position = UDim2.fromOffset(104, 0)
-Top.BackgroundColor3 = Color3.fromRGB(18, 22, 31)
-Top.BorderSizePixel = 0
-Top.Parent = Main
-makeDraggable(Main, Top)
-
-local TopTitle = Instance.new("TextLabel")
-TopTitle.Size = UDim2.new(1, -74, 1, 0)
-TopTitle.Position = UDim2.fromOffset(10, 0)
-TopTitle.BackgroundTransparency = 1
-TopTitle.Text = "Aimbot"
-TopTitle.TextColor3 = Color3.new(1, 1, 1)
-TopTitle.Font = Enum.Font.GothamBold
-TopTitle.TextXAlignment = Enum.TextXAlignment.Left
-TopTitle.TextSize = 12
-TopTitle.Parent = Top
-
-local function makeTopBtn(txt, offsetX, col, cb)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(26, 24)
-	b.Position = UDim2.new(1, offsetX, 0.5, -12)
-	b.BackgroundColor3 = col
-	b.Text = txt
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 13
-	b.Parent = Top
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-	b.MouseButton1Click:Connect(cb)
-end
-
-makeTopBtn("_", -62, Color3.fromRGB(36, 44, 62), function()
-	local tw = TweenService:Create(Main, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Size = UDim2.fromOffset(54, 54)})
-	tw:Play()
-	tw.Completed:Connect(function()
-		Main.Visible = false
-		Main.Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
-		Bubble.Visible = true
-	end)
-end)
-
-makeTopBtn("✕", -32, Color3.fromRGB(150, 42, 52), function()
-	Config.ESP.Enabled = false
-	Config.Aim.Enabled = false
-	Config.Aim.ShowFOV = false
-	Circle.Visible = false
-	clearAllESP()
-	GUI:Destroy()
-end)
-
-Bubble.MouseButton1Click:Connect(function()
-	if blockBubbleClick then return end
-	Bubble.Visible = false
-	Main.Position = UDim2.new(0.5, -panelSize.X * 0.5, 0.5, -panelSize.Y * 0.5)
-	Main.Size = UDim2.fromOffset(54, 54)
-	Main.Visible = true
-	TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
-	}):Play()
+MenuBtn.MouseButton1Click:Connect(function()
+	curTab = (curTab % #order) + 1
+	setTab(order[curTab])
 end)
 
 local ResizeGrip = Instance.new("TextButton")
@@ -268,102 +271,32 @@ ResizeGrip.Size = UDim2.fromOffset(22, 22)
 ResizeGrip.Position = UDim2.new(1, -22, 1, -22)
 ResizeGrip.BackgroundColor3 = Color3.fromRGB(32, 40, 56)
 ResizeGrip.Text = "◢"
-ResizeGrip.TextColor3 = Color3.fromRGB(165, 180, 210)
+ResizeGrip.TextColor3 = Color3.new(1, 1, 1)
 ResizeGrip.TextSize = 11
 ResizeGrip.Parent = Main
 Instance.new("UICorner", ResizeGrip).CornerRadius = UDim.new(0, 4)
 
-do
-	local resizing, startPos, startSize = false, nil, nil
-	ResizeGrip.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			resizing, startPos, startSize = true, i.Position, panelSize
-		end
-	end)
-	UserInput.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			resizing = false
-		end
-	end)
-	UserInput.InputChanged:Connect(function(i)
-		if not resizing then return end
-		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-			local d = i.Position - startPos
-			panelSize = Vector2.new(
-				math.clamp(startSize.X + d.X, PANEL_MIN.X, PANEL_MAX.X),
-				math.clamp(startSize.Y + d.Y, PANEL_MIN.Y, PANEL_MAX.Y)
-			)
-			Main.Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
-		end
-	end)
-end
-
-local Content = Instance.new("ScrollingFrame")
-Content.Size = UDim2.new(1, -116, 1, -44)
-Content.Position = UDim2.fromOffset(110, 40)
-Content.BackgroundTransparency = 1
-Content.ScrollBarThickness = 5
-Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Content.CanvasSize = UDim2.fromOffset(0, 0)
-Content.Parent = Main
-
-local Pad = Instance.new("UIPadding", Content)
-Pad.PaddingTop = UDim.new(0, 4)
-Pad.PaddingBottom = UDim.new(0, 42)
-Pad.PaddingLeft = UDim.new(0, 2)
-Pad.PaddingRight = UDim.new(0, 6)
-
-local pages, tabButtons, tabOrder = {}, {}, {"Aimbot", "ESP", "Settings"}
-local curTabIdx = 1
-
-local function selectTab(name)
-	TopTitle.Text = name
-	for i, n in ipairs(tabOrder) do
-		if n == name then curTabIdx = i end
-		if pages[n] then pages[n].Visible = (n == name) end
-		if tabButtons[n] then
-			tabButtons[n].BackgroundColor3 = (n == name) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(22, 27, 38)
-		end
+local resizing, resStart, resBase = false, nil, panelSize
+ResizeGrip.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		resizing, resStart, resBase = true, i.Position, panelSize
 	end
-end
-
-for idx, name in ipairs(tabOrder) do
-	local p = Instance.new("Frame")
-	p.Name = name
-	p.Size = UDim2.new(1, 0, 0, 0)
-	p.AutomaticSize = Enum.AutomaticSize.Y
-	p.BackgroundTransparency = 1
-	p.Visible = (idx == 1)
-	p.Parent = Content
-	local l = Instance.new("UIListLayout", p)
-	l.Padding = UDim.new(0, 6)
-	pages[name] = p
-
-	local tb = Instance.new("TextButton")
-	tb.Size = UDim2.new(1, 0, 0, 30)
-	tb.Position = UDim2.fromOffset(0, (idx - 1) * 35)
-	tb.Text = name
-	tb.Font = Enum.Font.GothamBold
-	tb.TextSize = 11
-	tb.TextColor3 = Color3.new(1, 1, 1)
-	tb.BackgroundColor3 = (idx == 1) and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(22, 27, 38)
-	tb.Parent = TabList
-	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
-	tabButtons[name] = tb
-	tb.MouseButton1Click:Connect(function() selectTab(name) end)
-end
-
-MenuBtn.MouseButton1Click:Connect(function()
-	curTabIdx = (curTabIdx % #tabOrder) + 1
-	selectTab(tabOrder[curTabIdx])
+end)
+UserInput.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then resizing = false end
+end)
+UserInput.InputChanged:Connect(function(i)
+	if resizing and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - resStart
+		panelSize = Vector2.new(math.clamp(resBase.X + d.X, 320, 520), math.clamp(resBase.Y + d.Y, 220, 360))
+		Main.Size = UDim2.fromOffset(panelSize.X, panelSize.Y)
+	end
 end)
 
-local function addToggle(parent, label, getV, setV, onChange)
+local function toggle(parent, label, getV, setV, cb)
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.new(1, 0, 0, 30)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 11
-	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font, b.TextSize, b.TextColor3 = Enum.Font.GothamBold, 11, Color3.new(1, 1, 1)
 	b.Parent = parent
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
 	local function paint()
@@ -375,41 +308,30 @@ local function addToggle(parent, label, getV, setV, onChange)
 	b.MouseButton1Click:Connect(function()
 		setV(not getV())
 		paint()
-		if onChange then onChange(getV()) end
+		if cb then cb(getV()) end
 	end)
 end
 
-local function addSlider(parent, label, minV, maxV, getV, setV, onChange)
+local function slider(parent, label, minV, maxV, getV, setV, cb)
 	local box = Instance.new("Frame")
 	box.Size = UDim2.new(1, 0, 0, 42)
 	box.BackgroundColor3 = Color3.fromRGB(22, 27, 39)
 	box.Parent = parent
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
-
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -10, 0, 18)
-	lbl.Position = UDim2.fromOffset(6, 2)
-	lbl.BackgroundTransparency = 1
-	lbl.TextColor3 = Color3.new(1, 1, 1)
-	lbl.TextSize = 11
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Size, lbl.Position, lbl.BackgroundTransparency = UDim2.new(1, -10, 0, 18), UDim2.fromOffset(6, 2), 1
+	lbl.TextColor3, lbl.TextSize, lbl.TextXAlignment = Color3.new(1, 1, 1), 11, Enum.TextXAlignment.Left
 	lbl.Text = string.format("%s: %d", label, getV())
 	lbl.Parent = box
-
 	local bar = Instance.new("TextButton")
-	bar.Size = UDim2.new(1, -14, 0, 10)
-	bar.Position = UDim2.fromOffset(7, 24)
-	bar.BackgroundColor3 = Color3.fromRGB(52, 62, 84)
-	bar.Text = ""
+	bar.Size, bar.Position, bar.BackgroundColor3, bar.Text = UDim2.new(1, -14, 0, 10), UDim2.fromOffset(7, 24), Color3.fromRGB(52, 62, 84), ""
 	bar.Parent = box
 	Instance.new("UICorner", bar)
-
 	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromScale(math.clamp((getV() - minV) / (maxV - minV), 0, 1), 1)
+	fill.Size = UDim2.fromScale((getV() - minV) / (maxV - minV), 1)
 	fill.BackgroundColor3 = Color3.fromRGB(59, 130, 246)
 	fill.Parent = bar
 	Instance.new("UICorner", fill)
-
 	local drag = false
 	local function setX(x)
 		local r = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
@@ -417,163 +339,152 @@ local function addSlider(parent, label, minV, maxV, getV, setV, onChange)
 		fill.Size = UDim2.fromScale(r, 1)
 		setV(v)
 		lbl.Text = string.format("%s: %d", label, v)
-		if onChange then onChange(v) end
+		if cb then cb(v) end
 	end
 	bar.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			drag = true; setX(i.Position.X)
-		end
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = true; setX(i.Position.X) end
 	end)
 	UserInput.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = false end
 	end)
 	UserInput.InputChanged:Connect(function(i)
-		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			setX(i.Position.X)
-		end
+		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then setX(i.Position.X) end
 	end)
 end
 
-local pageAim = pages.Aimbot
-addToggle(pageAim, "Aimbot", function() return Config.Aim.Enabled end, function(v) Config.Aim.Enabled = v end)
-addToggle(pageAim, "Show FOV", function() return Config.Aim.ShowFOV end, function(v) Config.Aim.ShowFOV = v; Circle.Visible = v end)
-addToggle(pageAim, "Enemies Only", function() return Config.Aim.EnemiesOnly end, function(v) Config.Aim.EnemiesOnly = v end)
+local pAim, pESP = pages.Aimbot, pages.ESP
+toggle(pAim, "Aimbot", function() return Config.Aim.Enabled end, function(v) Config.Aim.Enabled = v end)
+toggle(pAim, "Show FOV", function() return Config.Aim.ShowFOV end, function(v) Config.Aim.ShowFOV = v; Circle.Visible = v end)
+toggle(pAim, "Enemies Only", function() return Config.Aim.EnemiesOnly end, function(v) Config.Aim.EnemiesOnly = v end)
+toggle(pAim, "Always Aim", function() return Config.Aim.Mode == "Always" end, function(v) Config.Aim.Mode = v and "Always" or "Fire" end)
+slider(pAim, "FOV (%)", 10, 100, function() return Config.Aim.FOV end, function(v) Config.Aim.FOV = v; Circle.Size = UDim2.fromOffset(fovPx()*2, fovPx()*2) end)
+slider(pAim, "Strength (%)", 5, 100, function() return Config.Aim.Strength end, function(v) Config.Aim.Strength = v end)
 
-local modeBtn = Instance.new("TextButton")
-modeBtn.Size = UDim2.new(1, 0, 0, 30)
-modeBtn.Font, modeBtn.TextSize, modeBtn.TextColor3 = Enum.Font.GothamBold, 11, Color3.new(1, 1, 1)
-modeBtn.BackgroundColor3 = Color3.fromRGB(32, 40, 58)
-modeBtn.Text = "Mode : On Fire"
-modeBtn.Parent = pageAim
-Instance.new("UICorner", modeBtn).CornerRadius = UDim.new(0, 6)
-modeBtn.MouseButton1Click:Connect(function()
-	Config.Aim.Mode = (Config.Aim.Mode == "Fire") and "Always" or "Fire"
-	modeBtn.Text = "Mode : " .. (Config.Aim.Mode == "Fire" and "On Fire" or "Always")
-end)
-
-local boneBtn = Instance.new("TextButton")
-boneBtn.Size = UDim2.new(1, 0, 0, 30)
-boneBtn.Font, boneBtn.TextSize, boneBtn.TextColor3 = Enum.Font.GothamBold, 11, Color3.new(1, 1, 1)
-boneBtn.BackgroundColor3 = Color3.fromRGB(32, 40, 58)
-boneBtn.Text = "Hitbox : Head"
-boneBtn.Parent = pageAim
-Instance.new("UICorner", boneBtn).CornerRadius = UDim.new(0, 6)
-local bones = {"Head", "Torso", "Random"}
-local bIdx = 1
-boneBtn.MouseButton1Click:Connect(function()
-	bIdx = (bIdx % #bones) + 1
-	Config.Aim.Hitbox = bones[bIdx]
-	boneBtn.Text = "Hitbox : " .. Config.Aim.Hitbox
-end)
-
-addSlider(pageAim, "FOV (%)", 10, 100, function() return Config.Aim.FOV end, function(v)
-	Config.Aim.FOV = v
-	local r = fovRadiusPx()
-	Circle.Size = UDim2.fromOffset(r * 2, r * 2)
-end)
-addSlider(pageAim, "Strength (%)", 5, 100, function() return Config.Aim.Strength end, function(v) Config.Aim.Strength = v end)
-addSlider(pageAim, "Max Dist (m)", 10, 500, function() return Config.Aim.MaxDistance end, function(v)
-	Config.Aim.MaxDistance = v
-	Config.ESP.MaxDistance = v
-end)
-
-local pageESP = pages.ESP
-addToggle(pageESP, "ESP Master", function() return Config.ESP.Enabled end, function(v) Config.ESP.Enabled = v; if not v then clearAllESP() end end)
-addToggle(pageESP, "Name", function() return Config.ESP.Name end, function(v) Config.ESP.Name = v end)
-addToggle(pageESP, "Distance", function() return Config.ESP.Distance end, function(v) Config.ESP.Distance = v end)
-addToggle(pageESP, "Health", function() return Config.ESP.Health end, function(v) Config.ESP.Health = v end)
-addToggle(pageESP, "Box", function() return Config.ESP.Box end, function(v) Config.ESP.Box = v end)
-addToggle(pageESP, "Lines", function() return Config.ESP.Lines end, function(v) Config.ESP.Lines = v end)
-addToggle(pageESP, "Skeleton", function() return Config.ESP.Skeleton end, function(v) Config.ESP.Skeleton = v end)
-
-local pageCfg = pages.Settings
-addSlider(pageCfg, "ESP Range (m)", 10, 500, function() return Config.ESP.MaxDistance end, function(v) Config.ESP.MaxDistance = v end)
+toggle(pESP, "ESP Master", function() return Config.ESP.Enabled end, function(v) Config.ESP.Enabled = v; if not v then clearAll() end end)
+toggle(pESP, "Name", function() return Config.ESP.Name end, function(v) Config.ESP.Name = v end)
+toggle(pESP, "Distance", function() return Config.ESP.Distance end, function(v) Config.ESP.Distance = v end)
+toggle(pESP, "Health", function() return Config.ESP.Health end, function(v) Config.ESP.Health = v end)
+toggle(pESP, "Lines", function() return Config.ESP.Lines end, function(v) Config.ESP.Lines = v end)
+toggle(pESP, "Box", function() return Config.ESP.Box end, function(v) Config.ESP.Box = v end)
+slider(pESP, "Max Dist (m)", 10, 500, function() return Config.ESP.MaxDistance end, function(v) Config.ESP.MaxDistance = v; Config.Aim.MaxDistance = v end)
 
 local function isEnemy(plr)
 	if not Config.Aim.EnemiesOnly then return true end
 	return not plr.Team or not LocalPlayer.Team or plr.Team ~= LocalPlayer.Team
 end
 
-local function pickPart(char)
-	if Config.Aim.Hitbox == "Head" then return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart") end
-	if Config.Aim.Hitbox == "Torso" then return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart") end
-	local pool = {}
-	for _, n in ipairs({"Head", "UpperTorso", "Torso", "HumanoidRootPart"}) do
-		local p = char:FindFirstChild(n)
-		if p then table.insert(pool, p) end
-	end
-	return (#pool > 0) and pool[math.random(1, #pool)] or nil
-end
-
-local function getTarget(cam)
+local function bestHead(cam)
 	local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	if not myRoot then return nil end
 	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-	local radius = fovRadiusPx()
-	local best, bestD = nil, radius
+	local best, bestD = nil, fovPx()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LocalPlayer or not isEnemy(plr) then continue end
 		local char = plr.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local head = char and char:FindFirstChild("Head")
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if not (hum and hum.Health > 0 and root) then continue end
+		if not (hum and hum.Health > 0 and head and root) then continue end
 		if (myRoot.Position - root.Position).Magnitude > Config.Aim.MaxDistance then continue end
-		local part = pickPart(char)
-		if not part then continue end
-		local pos, on = cam:WorldToViewportPoint(part.Position)
+		local pos, on = cam:WorldToViewportPoint(head.Position)
 		if on then
 			local d = (Vector2.new(pos.X, pos.Y) - center).Magnitude
-			if d < bestD then bestD, best = d, part end
+			if d < bestD then bestD, best = d, head end
 		end
 	end
 	return best
 end
 
-local bonesList = {
-	{"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"}, {"Head", "Torso"},
-	{"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"},
-	{"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"},
-	{"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"},
-	{"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"},
-}
-
-local function ensureESP(plr, head)
-	if PlayerData[plr] then return PlayerData[plr] end
-	local tag = Instance.new("BillboardGui")
-	tag.Adornee = head
-	tag.AlwaysOnTop = true
-	tag.Size = UDim2.fromOffset(165, 20)
-	tag.StudsOffset = Vector3.new(0, 1.5, 0)
-	tag.Parent = GUI
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.TextColor3 = Color3.fromRGB(0, 255, 160)
-	lbl.TextStrokeTransparency = 0.25
-	lbl.TextSize = 10
-	lbl.Parent = tag
-
-	local line, box, skel
-	if hasDrawing then
-		pcall(function()
-			line = Drawing.new("Line"); line.Thickness = 1.2; line.Color = Color3.fromRGB(0, 255, 160)
-			box = Drawing.new("Square"); box.Thickness = 1.3; box.Filled = false; box.Color = Color3.fromRGB(0, 255, 160)
-			skel = {}
-			for _ = 1, #bonesList do
-				local sl = Drawing.new("Line"); sl.Thickness = 1.1; sl.Color = Color3.fromRGB(255, 215, 50)
-				table.insert(skel, sl)
-			end
-		end)
-	end
-	PlayerData[plr] = {tag = tag, lbl = lbl, line = line, box = box, skel = skel}
-	return PlayerData[plr]
-end
-
 local function shouldAim(cam)
 	if Config.Aim.Mode == "Always" then return true end
-	if UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-		return true
+	if UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or UserInput:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return true end
+	for _, t in ipairs(UserInput:GetTouches()) do
+		if t.Position.X > cam.ViewportSize.X * 0.52 then return true end
 	end
-	for _, t in
-  
+	return false
+end
+
+Players.PlayerRemoving:Connect(clearOne)
+
+RunService.RenderStepped:Connect(function(dt)
+	Camera = workspace.CurrentCamera
+	if not Camera or not GUI.Parent then return end
+	Circle.Visible = Config.Aim.ShowFOV
+
+	local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if Config.ESP.Enabled and myRoot then
+		for plr in pairs(ESPData) do
+			if not Players:FindFirstChild(plr.Name) then clearOne(plr) end
+		end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr == LocalPlayer or not isEnemy(plr) then clearOne(plr); continue end
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local head = char and char:FindFirstChild("Head")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if not (hum and hum.Health > 0 and head and root) then clearOne(plr); continue end
+			local dist = (myRoot.Position - root.Position).Magnitude
+			if dist > Config.ESP.MaxDistance then clearOne(plr); continue end
+
+			local d = ESPData[plr]
+			if not d then
+				local tag = Instance.new("BillboardGui")
+				tag.Adornee, tag.AlwaysOnTop, tag.Size, tag.StudsOffset = head, true, UDim2.fromOffset(160, 20), Vector3.new(0, 1.5, 0)
+				tag.Parent = GUI
+				local lbl = Instance.new("TextLabel")
+				lbl.Size, lbl.BackgroundTransparency, lbl.TextColor3, lbl.TextStrokeTransparency, lbl.TextSize = UDim2.fromScale(1, 1), 1, Color3.fromRGB(0, 255, 160), 0.25, 10
+				lbl.Parent = tag
+				local line, box
+				if hasDrawing then
+					pcall(function()
+						line = Drawing.new("Line"); line.Thickness = 1.2; line.Color = Color3.fromRGB(0, 255, 160)
+						box = Drawing.new("Square"); box.Thickness = 1.2; box.Filled = false; box.Color = Color3.fromRGB(0, 255, 160)
+					end)
+				end
+				d = {tag = tag, lbl = lbl, line = line, box = box}
+				ESPData[plr] = d
+			end
+
+			local txt = {}
+			if Config.ESP.Name then table.insert(txt, plr.Name) end
+			if Config.ESP.Distance then table.insert(txt, math.floor(dist) .. "m") end
+			if Config.ESP.Health then table.insert(txt, math.floor((hum.Health / math.max(hum.MaxHealth, 1)) * 100) .. "HP") end
+			d.tag.Enabled = (#txt > 0)
+			d.lbl.Text = table.concat(txt, " | ")
+
+			local rPos, on = Camera:WorldToViewportPoint(root.Position)
+			if d.line then
+				d.line.Visible = Config.ESP.Lines and on
+				if d.line.Visible then
+					d.line.From = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y)
+					d.line.To = Vector2.new(rPos.X, rPos.Y)
+				end
+			end
+			if d.box then
+				local ok, cf, sz = pcall(function() return char:GetBoundingBox() end)
+				if ok and Config.ESP.Box then
+					local minX, minY, maxX, maxY, anyOn = math.huge, math.huge, -math.huge, -math.huge, false
+					for dx = -0.5, 0.5, 1 do for dy = -0.5, 0.5, 1 do
+						local p, pOn = Camera:WorldToViewportPoint(cf * Vector3.new(sz.X * dx, sz.Y * dy, 0))
+						if pOn then anyOn = true; minX, minY = math.min(minX, p.X), math.min(minY, p.Y); maxX, maxY = math.max(maxX, p.X), math.max(maxY, p.Y) end
+					end end
+					d.box.Visible = anyOn
+					if anyOn then d.box.Position, d.box.Size = Vector2.new(minX, minY), Vector2.new(math.max(maxX - minX, 8), math.max(maxY - minY, 12)) end
+				else
+					d.box.Visible = false
+				end
+			end
+		end
+	elseif next(ESPData) then
+		clearAll()
+	end
+
+	if Config.Aim.Enabled and shouldAim(Camera) then
+		local t = bestHead(Camera)
+		if t then
+			local desired = CFrame.lookAt(Camera.CFrame.Position, t.Position)
+			local alpha = math.clamp((Config.Aim.Strength / 100) * math.min(dt * 14, 1), 0.02, 0.85)
+			Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+		end
+	end
+end)
